@@ -5,7 +5,8 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 import pino from 'pino';
 
 import { ExchangeAdapter } from './exchange.js';
-import { createTools } from './tools.js';
+import { createTools } from './tools/index.js';
+import { ToolRegistry } from './tool-registry.js';
 
 const logger = pino(
   { level: process.env.LOG_LEVEL || 'info' },
@@ -18,17 +19,18 @@ export class TradingMCPServer {
       exchange: config.exchange || 'mexc',
       apiKey: config.apiKey,
       secret: config.secret,
+      password: config.password,
       mode: config.mode || 'demo',
       marketType: config.marketType || 'spot'
     };
 
     this.server = new Server(
-      { name: 'trading-mcp-server', version: '1.0.0' },
+      { name: 'trading-mcp-server', version: '1.2.0' },
       { capabilities: { tools: {} } }
     );
 
     this.exchange = null;
-    this.tools = {};
+    this.toolRegistry = new ToolRegistry();
   }
 
   async initialize() {
@@ -40,27 +42,32 @@ export class TradingMCPServer {
 
     this.exchange = new ExchangeAdapter(
       this.config.exchange,
-      { apiKey: this.config.apiKey, secret: this.config.secret },
+      {
+        apiKey: this.config.apiKey,
+        secret: this.config.secret,
+        password: this.config.password
+      },
       this.config.marketType
     );
 
-    this.tools = createTools(this.exchange, this.config.mode);
+    const tools = createTools(this.exchange, this.config.mode);
+    this.toolRegistry.registerTools(tools);
 
     this.setupHandlers();
 
-    logger.info({ toolCount: Object.keys(this.tools).length }, 'Initialized');
+    logger.info({ toolCount: this.toolRegistry.getToolCount() }, 'Initialized');
   }
 
   setupHandlers() {
     this.server.setRequestHandler(ListToolsRequestSchema, async () => {
       return {
-        tools: Object.entries(this.tools).map(([name, tool]) => {
-          let inputSchema = { type: 'object', properties: {}, required: [] };
+        tools: this.toolRegistry.getAllTools().map(({ name, description, inputSchema }) => {
+          let schema = { type: 'object', properties: {}, required: [] };
 
           try {
-            if (tool.inputSchema?.parse) {
-              const jsonSchema = zodToJsonSchema(tool.inputSchema, { target: 'openApi3' });
-              inputSchema = {
+            if (inputSchema?.parse) {
+              const jsonSchema = zodToJsonSchema(inputSchema, { target: 'openApi3' });
+              schema = {
                 type: 'object',
                 properties: jsonSchema.properties || {},
                 required: jsonSchema.required || []
@@ -70,7 +77,7 @@ export class TradingMCPServer {
             logger.warn({ tool: name }, 'Schema conversion failed');
           }
 
-          return { name, description: tool.description, inputSchema };
+          return { name, description, inputSchema: schema };
         })
       };
     });
@@ -81,13 +88,7 @@ export class TradingMCPServer {
       logger.info({ tool: name }, 'Executing tool');
 
       try {
-        const tool = this.tools[name];
-        if (!tool) {
-          throw new Error(`Unknown tool: ${name}`);
-        }
-
-        const validated = tool.inputSchema.parse(args || {});
-        const result = await tool.handler(validated);
+        const result = await this.toolRegistry.executeTool(name, args || {});
 
         return {
           content: [{

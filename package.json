@@ -1,7 +1,7 @@
 {
   "name": "trading-mcp-server",
-  "version": "1.0.0",
-  "description": "MCP server for cryptocurrency trading with Claude Desktop. Connect to MEXC, Binance, Bybit via CCXT.",
+  "version": "1.2.0",
+  "description": "MCP server for cryptocurrency trading with Claude Desktop. Connect to MEXC, Binance, Bybit via CCXT. Includes technical analysis, market scanning, and futures trading with proper financial precision.",
   "type": "module",
   "main": "src/index.js",
   "bin": {
@@ -22,7 +22,7 @@
     "binance",
     "bybit"
   ],
-  "author": "",
+  "author": "Tigran",
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"
@@ -34,6 +34,7 @@
     "dotenv": "^16.4.7",
     "p-queue": "^8.0.1",
     "pino": "^9.5.0",
+    "technicalindicators": "^3.1.0",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.24.1"
   },
